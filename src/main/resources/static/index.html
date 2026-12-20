@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartDocs Invoice Verification</title>
+<style>
+  :root {
+    --ink: #1b2430;
+    --muted: #5b6572;
+    --paper: #f3f5f8;
+    --panel: #ffffff;
+    --line: #d9dee5;
+    --accent: #0f5f73;
+    --accent-dark: #0b4959;
+    --ready: #1f7a4d;
+    --needs: #a96800;
+    --dup: #7a3fb0;
+    --failed: #b3261e;
+    --extract: #5b6572;
+    --proc: #2d6cdf;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); font-size: 15px; line-height: 1.45; }
+  h1, h2, h3 { margin: 0; line-height: 1.2; }
+  h2 { font-size: 1.05rem; }
+  h3 { font-size: 0.95rem; margin-bottom: 8px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid #f2b705; outline-offset: 2px; }
+
+  .topbar { background: var(--ink); color: #fff; padding: 14px 24px; display: flex; gap: 16px;
+            justify-content: space-between; align-items: center; flex-wrap: wrap; }
+  .topbar h1 { font-size: 1.25rem; font-weight: 600; }
+  .topbar p { margin: 2px 0 0; color: #b9c4d0; font-size: 0.85rem; }
+  .guard { background: #26384a; border: 1px solid #3b5268; border-radius: 6px; padding: 8px 12px;
+           font-size: 0.85rem; max-width: 420px; }
+
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 18px; }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+
+  .bar { display: flex; height: 38px; border-radius: 6px; overflow: hidden; background: #e8ecf1; margin: 12px 0; }
+  .bar .seg { border: 0; padding: 0; cursor: pointer; min-width: 6px; color: #fff; font-weight: 600; }
+  .bar .seg.ready { background: var(--ready); }
+  .bar .seg.needs { background: var(--needs); }
+  .bar .seg.dup { background: var(--dup); }
+  .bar .seg.failed { background: var(--failed); }
+  .bar .seg.extract { background: var(--extract); }
+  .bar .seg.proc { background: var(--proc); }
+  .bar .empty { margin: auto; color: var(--muted); font-size: 0.9rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .chip b { font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .reviewed-note { color: var(--muted); font-size: 0.85rem; margin: 10px 0 0; }
+
+  .upload { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border: 2px dashed var(--line);
+            border-radius: 8px; padding: 14px; margin-top: 10px; }
+  .upload.drag { border-color: var(--accent); background: #eef6f8; }
+  .upload small { color: var(--muted); }
+  .btn { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; cursor: pointer; font-weight: 600; }
+  .btn:hover { background: var(--accent-dark); }
+  .btn.secondary { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .btn.secondary:hover { background: #eef1f5; }
+  .btn:disabled { opacity: 0.55; cursor: wait; }
+  .msgs { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 4px; font-size: 0.9rem; }
+  .msgs .ok { color: var(--ready); }
+  .msgs .bad { color: var(--failed); }
+
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 0.82rem; color: var(--muted); font-weight: 600; padding: 8px 10px;
+       border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 10px; border-bottom: 1px solid #edf0f4; vertical-align: top; }
+  tbody tr.row { cursor: pointer; border-left: 5px solid transparent; }
+  tbody tr.row:hover { background: #f7f9fb; }
+  tr.row.ready { border-left-color: var(--ready); }
+  tr.row.needs { border-left-color: var(--needs); }
+  tr.row.dup { border-left-color: var(--dup); }
+  tr.row.failed { border-left-color: var(--failed); }
+  tr.row.extract { border-left-color: var(--extract); }
+  tr.row.proc { border-left-color: var(--proc); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 4px; font-size: 0.82rem; font-weight: 600; color: #fff; white-space: nowrap; }
+  .badge.ready { background: var(--ready); } .badge.needs { background: var(--needs); }
+  .badge.dup { background: var(--dup); } .badge.failed { background: var(--failed); }
+  .badge.extract { background: var(--extract); } .badge.proc { background: var(--proc); }
+  .muted { color: var(--muted); }
+  .empty-state { padding: 26px 10px; text-align: center; color: var(--muted); }
+
+  /* Detail panel */
+  #scrim { position: fixed; inset: 0; background: rgba(20, 28, 38, 0.45); display: none; z-index: 10; }
+  #scrim.open { display: block; }
+  #panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(780px, 100%); background: var(--panel);
+           z-index: 11; overflow-y: auto; transform: translateX(100%); transition: transform 0.2s ease;
+           box-shadow: -8px 0 24px rgba(0,0,0,0.18); }
+  #panel.open { transform: translateX(0); }
+  @media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
+  .panel-head { position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--line);
+                padding: 14px 20px; display: flex; justify-content: space-between; gap: 12px; align-items: center; z-index: 2; }
+  .panel-body { padding: 18px 20px 30px; display: grid; gap: 22px; }
+  .statusbox { border-left: 6px solid var(--muted); background: #f5f7fa; padding: 10px 14px; border-radius: 4px; }
+  .statusbox.ready { border-color: var(--ready); } .statusbox.needs { border-color: var(--needs); }
+  .statusbox.dup { border-color: var(--dup); } .statusbox.failed { border-color: var(--failed); }
+  .statusbox.extract { border-color: var(--extract); } .statusbox.proc { border-color: var(--proc); }
+  .statusbox p { margin: 4px 0 0; }
+  ul.list { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 6px; }
+  ul.list li { padding: 6px 10px; border-radius: 4px; background: #f5f7fa; }
+  ul.list li.error { background: #fbeceb; }
+  ul.list li.warning { background: #fff5e0; }
+  .tag { font-weight: 700; margin-right: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .grid .wide { grid-column: 1 / -1; }
+  label { display: grid; gap: 3px; font-size: 0.85rem; color: var(--muted); }
+  input, select, textarea { border: 1px solid #b9c2cd; border-radius: 5px; padding: 7px 9px; background: #fff; color: var(--ink); width: 100%; }
+  input[type="number"] { font-variant-numeric: tabular-nums; }
+  .items input { padding: 5px 7px; }
+  .items td { padding: 4px 6px; border: 0; }
+  .items th { padding: 4px 6px; }
+  .rowbtn { background: none; border: 0; color: var(--failed); cursor: pointer; font-size: 1.1rem; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .link { color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+  a.btn { text-decoration: none; display: inline-block; }
+  .history { font-size: 0.85rem; }
+  .history li { background: none; padding: 3px 0; border-bottom: 1px solid #edf0f4; border-radius: 0; }
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: #fff;
+           padding: 10px 18px; border-radius: 6px; z-index: 30; display: none; max-width: 90%; }
+  #toast.error { background: var(--failed); }
+  #toast.show { display: block; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>SmartDocs invoice verification</h1>
+    <p>Upload supplier invoices, check the extracted data and decide what needs a human look.</p>
+  </div>
+  <div class="guard">This tool never approves or pays an invoice. It checks the data and records what the clerk decides.</div>
+</header>
+
+<main>
+  <section class="card" aria-labelledby="queueTitle">
+    <h2 id="queueTitle">Invoice queue</h2>
+    <div id="bar" class="bar" role="group" aria-label="Invoices by status"></div>
+    <div id="chips" class="chips"></div>
+    <p id="reviewedNote" class="reviewed-note"></p>
+
+    <div id="dropzone" class="upload">
+      <div>
+        <label for="fileInput" style="color:var(--ink);font-weight:600">Upload invoices</label>
+        <small>PDF, JPG or PNG, up to 10 MB each. Drop files here or choose them.</small>
+      </div>
+      <input id="fileInput" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" style="width:auto;max-width:320px">
+      <button id="uploadBtn" class="btn" type="button">Upload</button>
+    </div>
+    <ul id="uploadMsgs" class="msgs" aria-live="polite"></ul>
+  </section>
+
+  <section class="card" aria-labelledby="listTitle">
+    <h2 id="listTitle">Invoices <span id="filterLabel" class="muted"></span></h2>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>Status</th><th>Vendor</th><th>Invoice no.</th><th class="num">Total</th><th>File</th><th>Uploaded</th><th>Clerk decision</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div id="emptyState" class="empty-state" hidden></div>
+  </section>
+</main>
+
+<div id="scrim"></div>
+<aside id="panel" aria-label="Invoice details" aria-hidden="true">
+  <div class="panel-head">
+    <h2 id="panelTitle">Invoice</h2>
+    <button id="closeBtn" class="btn secondary" type="button">Close</button>
+  </div>
+  <div id="panelBody" class="panel-body"></div>
+</aside>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+
+const STATUS = {
+  READY_FOR_REVIEW:  { label: "Ready for review",   cls: "ready",   hint: "All automatic checks passed. A clerk still reviews it before anything is paid." },
+  NEEDS_REVIEW:      { label: "Needs review",       cls: "needs",   hint: "Something is missing or unclear. Check the fields below against the original file." },
+  DUPLICATE_WARNING: { label: "Possible duplicate", cls: "dup",     hint: "A similar invoice from the same vendor already exists. Do not pay until this is checked." },
+  VALIDATION_FAILED: { label: "Validation failed",  cls: "failed",  hint: "The numbers do not add up. Compare with the original file and correct the values." },
+  EXTRACTION_FAILED: { label: "Extraction failed",  cls: "extract", hint: "The tool could not read this file. Enter the details by hand or upload a clearer copy." },
+  PROCESSING:        { label: "Processing",         cls: "proc",    hint: "The invoice is still being read." }
+};
+const DECISIONS = {
+  DATA_CONFIRMED: "Data confirmed correct",
+  REJECTED: "Reject invoice",
+  ESCALATED: "Escalate to supervisor"
+};
+const QUEUE_ORDER = ["READY_FOR_REVIEW", "NEEDS_REVIEW", "DUPLICATE_WARNING", "VALIDATION_FAILED", "EXTRACTION_FAILED", "PROCESSING"];
+
+let invoices = [];
+let dashboard = null;
+let filter = "ALL";
+let selectedId = null;
+let toastTimer = null;
+
+const $ = (id) => document.getElementById(id);
+
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try { data = JSON.parse(text); } catch (e) { data = null; }
+  }
+  if (!res.ok) {
+    throw new Error((data && data.message) || ("Request failed (" + res.status + ")"));
+  }
+  return data;
+}
+
+function money(amount, currency) {
+  if (amount == null) return "\u2014";
+  const n = Number(amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n + (currency ? " " + currency : "");
+}
+
+function when(ts) {
+  if (!ts) return "\u2014";
+  const d = new Date(ts);
+  return isNaN(d) ? esc(ts) : d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function badge(status) {
+  const s = STATUS[status] || { label: status, cls: "extract" };
+  return '<span class="badge ' + s.cls + '">' + esc(s.label) + "</span>";
+}
+
+function toast(message, isError) {
+  const t = $("toast");
+  t.textContent = message;
+  t.className = "show" + (isError ? " error" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ""; }, 4500);
+}
+
+/* ---------- queue ---------- */
+
+async function loadAll() {
+  try {
+    const [d, list] = await Promise.all([api("/api/dashboard"), api("/api/invoices")]);
+    dashboard = d;
+    invoices = list;
+    renderQueue();
+    renderTable();
+  } catch (e) {
+    toast("Could not load invoices: " + e.message, true);
+  }
+}
+
+function countFor(status) {
+  if (!dashboard) return 0;
+  return ({
+    READY_FOR_REVIEW: dashboard.readyForReview,
+    NEEDS_REVIEW: dashboard.needsReview,
+    DUPLICATE_WARNING: dashboard.duplicateWarnings,
+    VALIDATION_FAILED: dashboard.validationFailed,
+    EXTRACTION_FAILED: dashboard.extractionFailed,
+    PROCESSING: dashboard.processing
+  })[status] || 0;
+}
+
+function renderQueue() {
+  const bar = $("bar");
+  const total = dashboard ? dashboard.totalInvoices : 0;
+  if (!total) {
+    bar.innerHTML = '<span class="empty">No invoices yet. Upload a PDF to start.</span>';
+  } else {
+    bar.innerHTML = QUEUE_ORDER.filter((s) => countFor(s) > 0).map((s) =>
+      '<button type="button" class="seg ' + STATUS[s].cls + '" style="flex:' + countFor(s) + '" data-filter="' + s +
+      '" title="' + esc(STATUS[s].label) + ': ' + countFor(s) + '" aria-label="' + esc(STATUS[s].label) + ': ' + countFor(s) +
+      '">' + countFor(s) + "</button>").join("");
+  }
+  const chips = [["ALL", "All invoices", total]].concat(QUEUE_ORDER.filter((s) => s !== "PROCESSING")
+    .map((s) => [s, STATUS[s].label, countFor(s)]));
+  $("chips").innerHTML = chips.map((c) =>
+    '<button type="button" class="chip" data-filter="' + c[0] + '" aria-pressed="' + (filter === c[0]) + '">' +
+    esc(c[1]) + "<b>" + c[2] + "</b></button>").join("");
+  $("reviewedNote").textContent = dashboard
+    ? dashboard.reviewed + " of " + total + " invoices have a clerk decision recorded."
+    : "";
+}
+
+function renderTable() {
+  const shown = invoices.filter((i) => filter === "ALL" || i.status === filter);
+  $("filterLabel").textContent = filter === "ALL" ? "" : "\u2013 " + (STATUS[filter] ? STATUS[filter].label : filter);
+  $("rows").innerHTML = shown.map((i) => {
+    const s = STATUS[i.status] || { cls: "extract" };
+    return '<tr class="row ' + s.cls + '" tabindex="0" data-id="' + i.id + '">' +
+      "<td>" + badge(i.status) + "</td>" +
+      "<td>" + (i.vendorName ? esc(i.vendorName) : '<span class="muted">not found</span>') + "</td>" +
+      "<td>" + (i.invoiceNumber ? esc(i.invoiceNumber) : '<span class="muted">not found</span>') + "</td>" +
+      '<td class="num">' + money(i.grandTotal, i.currency) + "</td>" +
+      "<td>" + esc(i.originalFileName) + "</td>" +
+      "<td>" + when(i.uploadedAt) + "</td>" +
+      "<td>" + (i.reviewDecision ? esc(DECISIONS[i.reviewDecision] || i.reviewDecision) : '<span class="muted">none yet</span>') + "</td></tr>";
+  }).join("");
+  const empty = $("emptyState");
+  if (shown.length === 0) {
+    empty.hidden = false;
+    empty.textContent = invoices.length === 0
+      ? "No invoices yet. Upload a PDF above to see the extracted fields."
+      : "No invoices with this status.";
+  } else {
+    empty.hidden = true;
+  }
+}
+
+function setFilter(f) {
+  filter = f;
+  renderQueue();
+  renderTable();
+}
+
+$("bar").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-filter]");
+  if (b) setFilter(filter === b.dataset.filter ? "ALL" : b.dataset.filter);
+});
+$("chips").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-filter]");
+  if (b) setFilter(b.dataset.filter);
+});
+$("rows").addEventListener("click", (e) => {
+  const r = e.target.closest("tr[data-id]");
+  if (r) openInvoice(Number(r.dataset.id));
+});
+$("rows").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    const r = e.target.closest("tr[data-id]");
+    if (r) openInvoice(Number(r.dataset.id));
+  }
+});
+
+/* ---------- upload ---------- */
+
+async function uploadFiles() {
+  const input = $("fileInput");
+  const files = Array.from(input.files);
+  const list = $("uploadMsgs");
+  if (files.length === 0) {
+    list.innerHTML = '<li class="bad">Choose at least one PDF, JPG or PNG file.</li>';
+    return;
+  }
+  $("uploadBtn").disabled = true;
+  list.innerHTML = '<li class="muted" id="readingMsg">Reading invoices. With the AI model this can take up to a minute per file. Please wait.</li>';
+  for (const f of files) {
+    const fd = new FormData();
+    fd.append("file", f);
+    try {
+      const r = await api("/api/invoices/upload", { method: "POST", body: fd });
+      const s = STATUS[r.status] ? STATUS[r.status].label : r.status;
+      const extra = r.failureReason ? " \u2013 " + r.failureReason : "";
+      list.insertAdjacentHTML("beforeend",
+        '<li class="' + (r.status === "EXTRACTION_FAILED" ? "bad" : "ok") + '">' + esc(f.name) + ": " + esc(s) + esc(extra) + "</li>");
+    } catch (e) {
+      list.insertAdjacentHTML("beforeend", '<li class="bad">' + esc(f.name) + ": " + esc(e.message) + "</li>");
+    }
+  }
+  const reading = $("readingMsg");
+  if (reading) reading.remove();
+  input.value = "";
+  $("uploadBtn").disabled = false;
+  await loadAll();
+}
+
+$("uploadBtn").addEventListener("click", uploadFiles);
+const dz = $("dropzone");
+["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+dz.addEventListener("drop", (e) => {
+  if (e.dataTransfer && e.dataTransfer.files.length) {
+    $("fileInput").files = e.dataTransfer.files;
+  }
+});
+
+/* ---------- detail panel ---------- */
+
+async function openInvoice(id) {
+  selectedId = id;
+  try {
+    const [inv, validation, dup, history] = await Promise.all([
+      api("/api/invoices/" + id),
+      api("/api/invoices/" + id + "/validation"),
+      api("/api/invoices/" + id + "/duplicates"),
+      api("/api/invoices/" + id + "/history")
+    ]);
+    renderPanel(inv, validation, dup, history);
+    $("panel").classList.add("open");
+    $("panel").setAttribute("aria-hidden", "false");
+    $("scrim").classList.add("open");
+    $("closeBtn").focus();
+  } catch (e) {
+    toast("Could not open invoice: " + e.message, true);
+  }
+}
+
+function closePanel() {
+  $("panel").classList.remove("open");
+  $("panel").setAttribute("aria-hidden", "true");
+  $("scrim").classList.remove("open");
+  selectedId = null;
+}
+$("closeBtn").addEventListener("click", closePanel);
+$("scrim").addEventListener("click", closePanel);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
+
+function field(id, label, value, type, extra) {
+  return '<label>' + esc(label) + '<input id="' + id + '" type="' + (type || "text") + '" value="' + esc(value) + '"' + (extra || "") + "></label>";
+}
+
+function itemRow(it) {
+  it = it || {};
+  return "<tr>" +
+    '<td><input aria-label="Description" value="' + esc(it.description) + '"></td>' +
+    '<td><input aria-label="Quantity" type="number" step="any" min="0" value="' + esc(it.quantity == null ? "" : Number(it.quantity)) + '"></td>' +
+    '<td><input aria-label="Unit price" type="number" step="any" min="0" value="' + esc(it.unitPrice == null ? "" : Number(it.unitPrice)) + '"></td>' +
+    '<td><input aria-label="Line total" type="number" step="any" min="0" value="' + esc(it.lineTotal == null ? "" : Number(it.lineTotal)) + '"></td>' +
+    '<td><button type="button" class="rowbtn" aria-label="Remove line" data-remove>\u00d7</button></td></tr>';
+}
+
+function methodLabel(m) {
+  if (!m) return "nothing (no text could be read)";
+  if (m.indexOf("AI_OLLAMA") === 0) return "AI model " + m.substring(m.indexOf(":") + 1) + " (running on this computer). Every value is checked against the invoice text.";
+  if (m === "RULE_BASED_FALLBACK") return "rule-based reader, no AI (the AI could not be used for this file)";
+  if (m.indexOf("RULE_BASED") === 0) return "rule-based reader, no AI";
+  return m;
+}
+
+function renderPanel(inv, validation, dup, history) {
+  const st = STATUS[inv.status] || { label: inv.status, cls: "extract", hint: "" };
+  $("panelTitle").textContent = "Invoice " + inv.id + " \u2013 " + inv.originalFileName;
+
+  const issues = validation.issues.length
+    ? '<ul class="list">' + validation.issues.map((i) =>
+        '<li class="' + (i.severity === "ERROR" ? "error" : "warning") + '"><span class="tag">' +
+        (i.severity === "ERROR" ? "Error" : "Check") + "</span>" + esc(i.message) + "</li>").join("") + "</ul>"
+    : '<p class="muted">All automatic checks passed.</p>';
+
+  const dups = dup.possibleDuplicate
+    ? '<ul class="list">' + dup.matches.map((m) =>
+        '<li class="error"><span class="tag">Invoice ' + m.invoiceId + "</span>" + esc(m.reason) +
+        ' <button type="button" class="link" data-open="' + m.invoiceId + '">Open it</button></li>').join("") + "</ul>"
+    : '<p class="muted">No similar invoice from the same vendor. The same invoice number from a different vendor is not counted as a duplicate.</p>';
+
+  const decided = inv.reviewDecision
+    ? '<p><strong>' + esc(DECISIONS[inv.reviewDecision] || inv.reviewDecision) + "</strong> on " + when(inv.reviewedAt) +
+      (inv.reviewNotes ? "<br>Notes: " + esc(inv.reviewNotes) : "") + "</p>"
+    : '<p class="muted">No clerk decision recorded yet.</p>';
+
+  const hist = history.length
+    ? '<ul class="list history">' + history.map((h) =>
+        "<li>" + when(h.changedAt) + " \u2013 <strong>" + esc(h.action) + "</strong>" +
+        (h.fieldName ? " " + esc(h.fieldName) : "") +
+        (h.oldValue != null || h.newValue != null ? ": " + esc(h.oldValue == null ? "(empty)" : h.oldValue) + " \u2192 " + esc(h.newValue == null ? "(empty)" : h.newValue) : "") +
+        "</li>").join("") + "</ul>"
+    : '<p class="muted">No history yet.</p>';
+
+  $("panelBody").innerHTML =
+    '<div class="statusbox ' + st.cls + '"><strong>' + esc(st.label) + "</strong><p>" + esc(st.hint) + "</p>" +
+      (inv.failureReason ? "<p>Reason: " + esc(inv.failureReason) + "</p>" : "") +
+      '<p class="muted">Read by: ' + esc(methodLabel(inv.extractionMethod)) + "</p></div>" +
+
+    "<div><h3>What the checks found</h3>" + issues + "<h3 style=\"margin-top:14px\">Duplicate check</h3>" + dups + "</div>" +
+
+    "<div><h3>Extracted details</h3><p class=\"muted\" style=\"margin:0 0 10px\">Empty means the value was not found. Fix anything that differs from the original file, then save.</p>" +
+      '<div class="grid">' +
+      field("f_vendorName", "Vendor name", inv.vendorName) +
+      field("f_invoiceNumber", "Invoice number", inv.invoiceNumber) +
+      '<label class="wide">Vendor address<input id="f_vendorAddress" value="' + esc(inv.vendorAddress) + '"></label>' +
+      field("f_invoiceDate", "Invoice date", inv.invoiceDate, "date") +
+      field("f_dueDate", "Due date", inv.dueDate, "date") +
+      field("f_purchaseOrderNumber", "Purchase order number", inv.purchaseOrderNumber) +
+      field("f_currency", "Currency", inv.currency, "text", ' maxlength="10"') +
+      field("f_subtotal", "Subtotal", inv.subtotal == null ? "" : Number(inv.subtotal), "number", ' step="0.01" min="0"') +
+      field("f_discount", "Discount", inv.discount == null ? "" : Number(inv.discount), "number", ' step="0.01" min="0"') +
+      field("f_tax", "Tax", inv.tax == null ? "" : Number(inv.tax), "number", ' step="0.01" min="0"') +
+      field("f_grandTotal", "Grand total", inv.grandTotal == null ? "" : Number(inv.grandTotal), "number", ' step="0.01" min="0"') +
+      "</div></div>" +
+
+    '<div><h3>Line items</h3><div class="tablewrap"><table class="items"><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Line total</th><th></th></tr></thead>' +
+      '<tbody id="itemRows">' + inv.items.map(itemRow).join("") + "</tbody></table></div>" +
+      '<div class="actions"><button type="button" class="btn secondary" id="addItem">Add line</button></div></div>' +
+
+    '<div class="actions" style="margin-top:0"><button type="button" class="btn" id="saveBtn">Save changes</button>' +
+      '<a class="btn secondary" href="/api/invoices/' + inv.id + '/export" download>Export JSON</a>' +
+      '<span class="muted">Saving re-runs the checks and records each change in the history.</span></div>' +
+
+    "<div><h3>Clerk review</h3>" + decided +
+      '<div class="grid"><label>Decision<select id="r_decision">' +
+      Object.keys(DECISIONS).map((k) => '<option value="' + k + '">' + esc(DECISIONS[k]) + "</option>").join("") +
+      '</select></label><label class="wide">Notes (required when rejecting or escalating)<textarea id="r_notes" rows="3" maxlength="2000"></textarea></label></div>' +
+      '<div class="actions"><button type="button" class="btn" id="reviewBtn">Record decision</button>' +
+      '<span class="muted">Recording a decision does not approve or pay the invoice.</span></div></div>' +
+
+    "<div><h3>History</h3>" + hist + "</div>";
+
+  $("addItem").addEventListener("click", () => $("itemRows").insertAdjacentHTML("beforeend", itemRow()));
+  $("itemRows").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-remove]");
+    if (b) b.closest("tr").remove();
+  });
+  $("saveBtn").addEventListener("click", saveInvoice);
+  $("reviewBtn").addEventListener("click", recordReview);
+  $("panelBody").querySelectorAll("[data-open]").forEach((b) =>
+    b.addEventListener("click", () => openInvoice(Number(b.dataset.open))));
+}
+
+function textVal(id) {
+  const v = $(id).value.trim();
+  return v === "" ? null : v;
+}
+function numVal(id) {
+  const v = textVal(id);
+  return v === null ? null : Number(v);
+}
+
+async function saveInvoice() {
+  const rows = Array.from($("itemRows").querySelectorAll("tr")).map((tr) => {
+    const c = tr.querySelectorAll("input");
+    const n = (el) => (el.value.trim() === "" ? null : Number(el.value));
+    return { description: c[0].value.trim() || null, quantity: n(c[1]), unitPrice: n(c[2]), lineTotal: n(c[3]) };
+  }).filter((r) => r.description !== null || r.quantity !== null || r.unitPrice !== null || r.lineTotal !== null);
+
+  const body = {
+    vendorName: textVal("f_vendorName"),
+    vendorAddress: textVal("f_vendorAddress"),
+    invoiceNumber: textVal("f_invoiceNumber"),
+    invoiceDate: textVal("f_invoiceDate"),
+    dueDate: textVal("f_dueDate"),
+    purchaseOrderNumber: textVal("f_purchaseOrderNumber"),
+    currency: textVal("f_currency"),
+    subtotal: numVal("f_subtotal"),
+    discount: numVal("f_discount"),
+    tax: numVal("f_tax"),
+    grandTotal: numVal("f_grandTotal"),
+    items: rows
+  };
+  $("saveBtn").disabled = true;
+  try {
+    const saved = await api("/api/invoices/" + selectedId, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    toast("Changes saved. Status is now: " + (STATUS[saved.status] ? STATUS[saved.status].label : saved.status));
+    await openInvoice(selectedId);
+    await loadAll();
+  } catch (e) {
+    toast(e.message, true);
+    $("saveBtn").disabled = false;
+  }
+}
+
+async function recordReview() {
+  const body = { decision: $("r_decision").value, notes: textVal("r_notes") };
+  $("reviewBtn").disabled = true;
+  try {
+    await api("/api/invoices/" + selectedId + "/review", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    toast("Decision recorded. The invoice has not been approved or paid.");
+    await openInvoice(selectedId);
+    await loadAll();
+  } catch (e) {
+    toast(e.message, true);
+    $("reviewBtn").disabled = false;
+  }
+}
+
+loadAll();
+</script>
+</body>
+</html>

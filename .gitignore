@@ -1,0 +1,21 @@
+# Maven build files
+target/
+
+# Local database
+data/
+*.mv.db
+*.trace.db
+
+# Uploaded test documents
+uploads/
+
+# Logs and local configuration
+*.log
+.env
+application-local.properties
+
+# IDE files
+.idea/
+.settings/
+.classpath
+.project
