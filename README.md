@@ -6,7 +6,7 @@ SmartDocs is a web application designed to help a city council accounts team che
 The user uploads an invoice, and the application uses a local AI model to read the invoice details. It then checks the financial calculations and looks for possible duplicate invoices.
 The application helps the accounts team identify invoices that are ready for human review and invoices that need further checking.
 Important: SmartDocs never approves or pays an invoice automatically. The final decision is always made by a human.
-* Demo Video (3–5 minutes): 
+* Demo Video (3–5 minutes): https://drive.google.com/file/d/1_RrOBSYG9RbNOoUHGY62Q1LNaO7MVGZ8/view?usp=sharing
 * AI Chat Transcripts: https://drive.google.com/file/d/1c5KyzYsuyELr5GC-tQu4uspjA2Rmv9jT/view?usp=sharing
 * Live Application: Not deployed. Please refer to the Known Limitations section.
 
